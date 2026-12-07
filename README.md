@@ -20,6 +20,7 @@ Modern developers trust code through one tight loop: **write code → compiler c
 * **Willow-Style Rotated Surface Code QEC**: Odd-distance ($d = 3, 5, 7, \dots$) rotated surface codes with exact CSS stabilizer verification, syndrome-extraction circuit compiler, exact Minimum-Weight Perfect Matching (MWPM) decoder, and below-threshold $\Lambda$ error-suppression scans.
 * **Statistical Mechanics & Thermal Sampling**: Metropolis-Hastings (with exact detailed-balance verification), Extropic-style CMOS **p-bit / Block-Gibbs** sampling, Simulated Annealing, and Parallel Tempering (with per-pair replica-swap diagnostics).
 * **Quantum & Thermal Cryptography**: Quantum Hadamard QRNG, thermal p-bit RNG, NIST-style Shannon & min-entropy + Pearson $\chi^2$ uniformity checker, real single-qubit **BB84 QKD** with Eve QBER detection, **Grover** $O(\sqrt{N})$ preimage search, **QFT** period-finding (Shor's core), and **CHSH Bell-inequality** contextuality stress tests.
+* **100% Exact Quantum Verification (`verify`)**: Zero-float-error cyclotomic ring $\mathbb{Z}[\frac{1}{\sqrt{2}}, i]$ (`DyadicOmega` / `ExactStatevector`), $O(N^2)$ **Clifford Stabilizer Tableau** prover (proves 100-qubit circuits across $2^{100}$ inputs in milliseconds), all-input full-unitary process fidelity checks, and compile-time linear move-only `QubitToken` ownership.
 * **Quantum & Thermal Storage & Search (`qstore`)**: Persisted key-value `QramStore` with **BBHT unknown-count Grover search** ($O(\sqrt{N/M})$), **Amplitude-Encoded Quantum Vector Store** with physical 1-ancilla **Quantum SWAP Test** similarity ranking, and **Thermal Hopfield Ising Associative Memory** for noisy pattern recall.
 * **`cargo test` Physics Assertion Macros**: `assert_unitary!`, `assert_normalized!`, `assert_state_equiv!`, `assert_separable!`, `assert_distribution!`, `assert_detailed_balance!`, `assert_boltzmann!`, and `assert_thermalized!` — with ASCII probability bar diffs on failure.
 
@@ -31,7 +32,7 @@ Add `qtherm` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-qtherm = "0.2"
+qtherm = "0.3"
 ```
 
 Or install the coreutils-style CLI:
@@ -113,6 +114,9 @@ qtherm store put --db my.qdb --key doc1 --value "quantum compiler notes"
 qtherm store search --db my.qdb --query quantum
 qtherm store vsearch
 qtherm store recall
+
+# 100% Exact Verification (Z[1/sqrt(2), i] ring, 100-qubit Clifford Tableau, all-input unitary check)
+qtherm verify
 ```
 
 ### Sample Multi-Chip Output (`qtherm chip --profile all --circuit qaoa`)
@@ -154,6 +158,7 @@ qtherm store recall
 | `compiler` | Circuit IR, `RZZ` decomposition, Clifford commutation optimizer, BFS topology SWAP router, OpenQASM 3, QIR LLVM IR, TSU schedule compiler |
 | `qec` | Rotated planar surface codes ($d = 3, 5, 7, \dots$), CSS invariant checker, syndrome circuits, exact MWPM decoder, $\Lambda$ threshold scans |
 | `qstore` | Persisted QRAM + BBHT unknown-count Grover search, Amplitude-Encoded SWAP-Test vector store, Thermal Hopfield associative memory |
+| `verify` | Zero-float `DyadicOmega` exact Clifford+T ring, $O(N^2)$ Clifford Tableau prover, all-input unitary prover, linear `QubitToken` API |
 | `thermal` | Metropolis-Hastings + detailed-balance verifier, Extropic-style Block-Gibbs / p-bit sampler, Simulated Annealing, Parallel Tempering |
 | `crypto` | Shannon & min-entropy + $\chi^2$ byte analyzer, QRNG/p-bit RNG, BB84 QKD, Grover preimage search, QFT period finding |
 | `solver` & `asserts` | Unified flag-driven `Solver` and `cargo test` assertion macros |

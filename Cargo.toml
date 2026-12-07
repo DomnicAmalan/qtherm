@@ -1,6 +1,6 @@
 [package]
 name = "qtherm"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 authors = ["Domnic Amalan <amalandomnic@gmail.com>"]
 description = "Zero-dependency, physics-first Quantum & Thermal algorithms, Quantum Chip Simulator, Compiler/QIR, Surface-Code QEC, and cargo-test verification diagnostics"

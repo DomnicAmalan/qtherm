@@ -17,6 +17,7 @@ pub mod math;
 pub mod qec;
 pub mod qstore;
 pub mod solver;
+pub mod verify;
 
 #[cfg(feature = "quantum")]
 pub mod chip;

@@ -345,6 +345,77 @@ mod quantum_physics_tests {
         assert_eq!(ranked[2].label, "orthogonal");
         assert!((ranked[2].swap_test_p0 - 0.5).abs() < 0.03); // orthogonal states yield P(0) = 0.5!
     }
+
+    #[test]
+    fn exact_cyclotomic_ring_clifford_tableau_and_all_input_unitary_prover() {
+        use qtherm::verify::{
+            CliffordTableau, DyadicOmega, ExactStatevector, LinearQuantumSession,
+            prove_full_unitary_equivalence,
+        };
+
+        // 1. Exact Z[1/sqrt(2), i] ring: ZERO float error!
+        assert_eq!(
+            DyadicOmega::INV_SQRT2.mul(DyadicOmega::INV_SQRT2),
+            DyadicOmega::new([1, 0, 0, 0], 1) // literally exact 1/2!
+        );
+        // T^8 == I and H*Z*H == X with EXACT algebraic equality (no epsilon!)
+        let mut sv = ExactStatevector::zero(2).unwrap();
+        sv.h(0).unwrap();
+        for _ in 0..8 {
+            sv.t(0).unwrap();
+        }
+        sv.z(0).unwrap().h(0).unwrap().cnot(0, 1).unwrap();
+        assert!(sv.is_exactly_normalized());
+        assert_eq!(sv, ExactStatevector::basis(2, 0b11).unwrap());
+
+        // 2. 100-qubit Clifford Stabilizer Tableau Equivalence Proof across 2^100 inputs!
+        let mut c1 = Circuit::new(100).unwrap();
+        let mut c2 = Circuit::new(100).unwrap();
+        for q in 0..99 {
+            c1.push(Op::H(q)).unwrap();
+            c1.push(Op::Cnot(q, q + 1)).unwrap();
+            c2.push(Op::H(q)).unwrap();
+            c2.push(Op::H(q + 1)).unwrap();
+            c2.push(Op::Cz(q, q + 1)).unwrap();
+            c2.push(Op::H(q + 1)).unwrap();
+        }
+        assert!(CliffordTableau::prove_clifford_equivalent(&c1, &c2).unwrap());
+        // Injecting a single Z error on qubit 77 out of 100 MUST be caught immediately!
+        c2.push(Op::Z(77)).unwrap();
+        assert!(!CliffordTableau::prove_clifford_equivalent(&c1, &c2).unwrap());
+
+        // 3. All-input unitary equivalence catches bugs that |0...0> simulation misses!
+        //    Circuit A: Identity on 2 qubits. Circuit B: Z(0) (leaves |00> unchanged, flips |01>!)
+        let id = Circuit::new(2).unwrap();
+        let mut sneaky_bug = Circuit::new(2).unwrap();
+        sneaky_bug.push(Op::Z(0)).unwrap();
+        // On |00>, both look identical!
+        assert!((id.simulate().unwrap().fidelity(&sneaky_bug.simulate().unwrap()).unwrap() - 1.0).abs() < 1e-12);
+        // Full all-input unitary prover CATCHES the bug (process fidelity = 0.0)!
+        assert!(prove_full_unitary_equivalence(&id, &sneaky_bug, 1e-9).is_err());
+
+        // Meanwhile, our SWAP-routed QAOA compiler passes 100% across all 16 basis inputs!
+        let h = IsingHamiltonian::maxcut(4, &[(0, 1), (1, 2), (2, 3), (3, 0), (0, 2)]).unwrap();
+        let raw = Circuit::from_qaoa(&h, &[0.7], &[0.4]).unwrap();
+        let routed = route_circuit(
+            &raw.decompose_rzz().unwrap().optimize_with_commutation(),
+            &HardwareTopology::linear(4),
+            true,
+        )
+        .unwrap();
+        let pf = prove_full_unitary_equivalence(&raw, &routed.circuit, 1e-9).unwrap();
+        assert!((pf - 1.0).abs() < 1e-9);
+
+        // 4. Linear move-only QubitToken Bell pair (enforces no-cloning at compile time!)
+        for seed in 1u64..15 {
+            let (mut sess, [q0, q1]) = LinearQuantumSession::new::<2>(seed).unwrap();
+            let q0 = sess.h(q0).unwrap();
+            let (q0, q1) = sess.cnot(q0, q1).unwrap();
+            let b0 = sess.measure(q0).unwrap();
+            let b1 = sess.measure(q1).unwrap();
+            assert_eq!(b0, b1);
+        }
+    }
 }
 
 #[test]
