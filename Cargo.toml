@@ -1,0 +1,25 @@
+[package]
+name = "qtherm"
+version = "0.1.0"
+edition = "2024"
+authors = ["Domnic Amalan <amalandomnic@gmail.com>"]
+description = "Zero-dependency, physics-first Quantum & Thermal algorithms, Quantum Chip Simulator, Compiler/QIR, Surface-Code QEC, and cargo-test verification diagnostics"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/DomnicAmalan/qtherm"
+homepage = "https://github.com/DomnicAmalan/qtherm"
+documentation = "https://docs.rs/qtherm"
+keywords = ["quantum", "thermal", "ising", "qec", "compiler"]
+categories = [
+    "science",
+    "simulation",
+    "algorithms",
+    "command-line-utilities",
+    "development-tools::testing",
+]
+
+[features]
+default = ["classical", "thermal", "quantum"]
+classical = []
+thermal = []
+quantum = []
