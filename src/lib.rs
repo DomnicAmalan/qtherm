@@ -15,6 +15,7 @@ pub mod error;
 pub mod hamiltonian;
 pub mod math;
 pub mod qec;
+pub mod qstore;
 pub mod solver;
 
 #[cfg(feature = "quantum")]

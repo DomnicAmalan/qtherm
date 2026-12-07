@@ -31,6 +31,7 @@ fn main() -> ExitCode {
         "compile" => cmd_compile(&args[1..]),
         "chip" => cmd_chip(&args[1..]),
         "qec" => cmd_qec(&args[1..]),
+        "store" => cmd_store(&args[1..]),
         "rand" => cmd_rand(&args[1..]),
         "check" => cmd_check(&args[1..]),
         "search" => cmd_search(&args[1..]),
@@ -64,6 +65,7 @@ SUBCOMMANDS:
   compile  Compile QAOA circuit (commutation opt + SWAP route + OpenQASM 3 / QIR) & TSU schedule
   chip     Simulate physical quantum chips (Willow, Heron, Quantinuum H2, AWS Ocelot) with T1/T2 noise
   qec      Run Willow-style rotated surface code MWPM decoder & below-threshold Lambda scan
+  store    Quantum & Thermal storage/search (`put`, `list`, `search` BBHT Grover, `vsearch` SWAP-test, `recall` Hopfield)
   rand     Generate classical/thermal-pbit/quantum-Hadamard random bytes (supports --raw pipe)
   check    Verify cryptographic entropy & chi-squared uniformity of stdin byte stream
   search   Run Grover O(sqrt(N)) toy hash preimage search vs classical brute-force
@@ -318,6 +320,194 @@ fn cmd_chip(args: &[String]) -> Result<bool, PhysicsError> {
             );
         }
         Ok(true)
+    }
+}
+
+fn cmd_store(args: &[String]) -> Result<bool, PhysicsError> {
+    use qtherm::qstore::QramStore;
+
+    let sub = args.first().map(|s| s.as_str()).unwrap_or("help");
+    let rest = if args.is_empty() { &[] } else { &args[1..] };
+    let db_path = flag_value(rest, "--db").unwrap_or_else(|| "qtherm.qdb".into());
+    #[allow(unused_variables)]
+    let seed: u64 = flag_value(rest, "--seed")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(42);
+
+    match sub {
+        "put" => {
+            let key = flag_value(rest, "--key").ok_or_else(|| {
+                PhysicsError::InvalidInput("usage: qtherm store put [--db file] --key <k> --value <v>".into())
+            })?;
+            let value = flag_value(rest, "--value").ok_or_else(|| {
+                PhysicsError::InvalidInput("usage: qtherm store put [--db file] --key <k> --value <v>".into())
+            })?;
+            let mut store = QramStore::load_or_new(&db_path)?;
+            let id = store.put(&key, &value);
+            store.save(&db_path)?;
+            println!(
+                "stored addr=|{:0width$b}> (id={id}) key='{key}' -> '{value}' in {db_path} ({} total, {} addr qubits)",
+                id,
+                store.len(),
+                store.address_qubits(),
+                width = store.address_qubits()
+            );
+            Ok(true)
+        }
+        "list" => {
+            let store = QramStore::load_or_new(&db_path)?;
+            println!(
+                "=== QRAM Store: {db_path} ({} records, {} address qubits / 2^{}={} capacity) ===",
+                store.len(),
+                store.address_qubits(),
+                store.address_qubits(),
+                1usize << store.address_qubits()
+            );
+            for r in store.records() {
+                println!(
+                    "  |{:0width$b}>  {:<18}  {}",
+                    r.id,
+                    r.key,
+                    r.value,
+                    width = store.address_qubits()
+                );
+            }
+            Ok(true)
+        }
+        "search" => {
+            #[cfg(not(feature = "quantum"))]
+            {
+                Err(PhysicsError::FeatureDisabled {
+                    mode: "quantum".into(),
+                    feature: "quantum".into(),
+                })
+            }
+            #[cfg(feature = "quantum")]
+            {
+                let query = flag_value(rest, "--query").unwrap_or_else(|| "cardio".into());
+                let store = if flag_value(rest, "--db").is_some() {
+                    QramStore::load_or_new(&db_path)?
+                } else {
+                    let mut s = QramStore::new();
+                    let sample = [
+                        ("rec-01", "neurology MRI scan normal"),
+                        ("rec-02", "orthopedics knee X-ray fracture"),
+                        ("rec-03", "cardiology ECG arrhythmia alert"),
+                        ("rec-04", "pediatrics routine vaccine check"),
+                        ("rec-05", "oncology biopsy pathology pending"),
+                        ("rec-06", "cardiology echo valve follow-up"),
+                        ("rec-07", "dermatology rash topical rx"),
+                        ("rec-08", "radiology chest CT clear"),
+                        ("rec-09", "nephrology renal panel stable"),
+                        ("rec-10", "pulmonology spirometry asthma"),
+                        ("rec-11", "ophthalmology retina exam clear"),
+                        ("rec-12", "endocrinology HbA1c 6.1%"),
+                    ];
+                    for (k, v) in sample {
+                        s.put(k, v);
+                    }
+                    s
+                };
+                let res = store.search_text(&query, 64, seed)?;
+                println!(
+                    "=== QRAM + BBHT Unknown-Count Grover Search (query = '{query}') ==="
+                );
+                println!(
+                    "  QRAM space: {} qubits (2^{}={} slots) | stored: {} records",
+                    res.address_qubits, res.address_qubits, res.qram_capacity, res.stored_records
+                );
+                println!(
+                    "  Queries:    {} quantum oracle calls vs {} classical scans | peak_prob={:.2}%",
+                    res.quantum_oracle_queries,
+                    res.classical_linear_scans,
+                    res.peak_amplitude_prob * 100.0
+                );
+                println!("  Matches ({}):", res.matched_records.len());
+                for r in &res.matched_records {
+                    println!(
+                        "    |{:0width$b}>  {:<12}  {}",
+                        r.id,
+                        r.key,
+                        r.value,
+                        width = res.address_qubits
+                    );
+                }
+                Ok(!res.matched_records.is_empty())
+            }
+        }
+        "vsearch" => {
+            #[cfg(not(feature = "quantum"))]
+            {
+                Err(PhysicsError::FeatureDisabled {
+                    mode: "quantum".into(),
+                    feature: "quantum".into(),
+                })
+            }
+            #[cfg(feature = "quantum")]
+            {
+                use qtherm::qstore::QuantumVectorStore;
+                // 4-dim vectors amplitude-encoded into just 2 qubits (5-qubit physical SWAP test!)
+                let mut vs = QuantumVectorStore::new(2)?;
+                vs.insert("cardiac_risk", vec![0.92, 0.35, 0.10, 0.05])?;
+                vs.insert("pulmonary_care", vec![0.20, 0.90, 0.35, 0.10])?;
+                vs.insert("neuro_imaging", vec![0.05, 0.15, 0.95, 0.25])?;
+                vs.insert("ortho_trauma", vec![0.10, 0.05, 0.20, 0.96])?;
+
+                let query = vec![0.88, 0.42, 0.12, 0.04];
+                let matches = vs.search_similar(&query, 4000, seed)?;
+                println!("=== Quantum Vector Store (Amplitude Encoding: 4-dim -> 2 qubits | Physical SWAP Test) ===");
+                println!("  Query vector: {query:?} (4000 SWAP-test ancilla shots each)");
+                println!("  {:<16} | {:>10} | {:>12} | {:>12}", "Record", "SWAP P(0)", "Est |<q|v>|^2", "Exact cos^2");
+                println!("  -----------------+------------+--------------+-------------");
+                for m in &matches {
+                    println!(
+                        "  {:<16} | {:>9.4}  | {:>11.4}  | {:>11.4}",
+                        m.label, m.swap_test_p0, m.estimated_fidelity_sq, m.exact_cosine_sq
+                    );
+                }
+                Ok(matches[0].label == "cardiac_risk")
+            }
+        }
+        "recall" => {
+            #[cfg(not(feature = "thermal"))]
+            {
+                Err(PhysicsError::FeatureDisabled {
+                    mode: "thermal".into(),
+                    feature: "thermal".into(),
+                })
+            }
+            #[cfg(feature = "thermal")]
+            {
+                use qtherm::qstore::HopfieldThermalMemory;
+                let mem = HopfieldThermalMemory::from_patterns(vec![
+                    ("pattern_A".into(), vec![1, 1, 1, 1, -1, -1, -1, -1]),
+                    ("pattern_B".into(), vec![1, -1, 1, -1, 1, -1, 1, -1]),
+                ])?;
+                // Corrupt pattern_A by flipping 2 of 8 bits (25% noise!)
+                let corrupted = vec![-1, 1, 1, 1, -1, 1, -1, -1];
+                let (label, recalled, hamming) = mem.recall(&corrupted, seed)?;
+                println!("=== Thermal Hopfield Ising Associative Memory ===");
+                println!("  Corrupted query (25% noise): {corrupted:?}");
+                println!("  Thermally recalled memory:   {recalled:?}");
+                println!("  Matched stored pattern:      {label} (Hamming error = {hamming} bits)");
+                Ok(label == "pattern_A" && hamming == 0)
+            }
+        }
+        _ => {
+            println!(
+                "\
+qtherm store — Quantum & Thermal Storage and Search
+
+USAGE:
+  qtherm store put     [--db file.qdb] --key <k> --value <v>
+  qtherm store list    [--db file.qdb]
+  qtherm store search  [--db file.qdb] --query <text>   (QRAM + BBHT unknown-count Grover)
+  qtherm store vsearch                                   (Amplitude Encoding + physical SWAP Test)
+  qtherm store recall                                    (Thermal Hopfield Ising associative recall)
+"
+            );
+            Ok(true)
+        }
     }
 }
 

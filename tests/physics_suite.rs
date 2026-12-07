@@ -301,6 +301,50 @@ mod quantum_physics_tests {
         let f_phase = ocelot_sim.run(&c_phase, 256, 7).unwrap().state_fidelity;
         assert!(f_bit > f_phase);
     }
+
+    #[test]
+    fn qram_bbht_grover_store_and_physical_swap_test_vector_search() {
+        use qtherm::qstore::{QramStore, QuantumVectorStore};
+
+        // 1. QRAM store + BBHT unknown-count Grover search (M = 0, M = 1, M = 2 matches!)
+        let mut store = QramStore::new();
+        for i in 0..12 {
+            let tag = match i {
+                3 | 9 => "cardio alert",
+                7 => "unique_neuro_marker",
+                _ => "routine check",
+            };
+            store.put(format!("rec-{i:02}"), tag);
+        }
+
+        // M = 0 (missing query cleanly returns empty!)
+        let zero = store.search_text("nonexistent_xyz", 32, 42).unwrap();
+        assert!(zero.matched_records.is_empty());
+
+        // M = 1 (single match)
+        let one = store.search_text("unique_neuro_marker", 64, 42).unwrap();
+        assert_eq!(one.matched_records.len(), 1);
+        assert_eq!(one.matched_records[0].key, "rec-07");
+
+        // M = 2 (multi-match discovery without knowing M!)
+        let two = store.search_text("cardio", 64, 42).unwrap();
+        let keys: Vec<&str> = two.matched_records.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(keys, vec!["rec-03", "rec-09"]);
+
+        // 2. Physical Quantum SWAP Test Vector Store (4-dim vectors in 2 qubits -> 5-qubit SWAP circuit!)
+        let mut vs = QuantumVectorStore::new(2).unwrap();
+        vs.insert("same", vec![1.0, 0.0, 0.0, 0.0]).unwrap();
+        vs.insert("orthogonal", vec![0.0, 1.0, 0.0, 0.0]).unwrap();
+        vs.insert("partial", vec![0.8, 0.6, 0.0, 0.0]).unwrap();
+
+        let ranked = vs.search_similar(&[1.0, 0.0, 0.0, 0.0], 8000, 99).unwrap();
+        assert_eq!(ranked[0].label, "same");
+        assert!((ranked[0].swap_test_p0 - 1.0).abs() < 1e-12); // identical states ALWAYS yield ancilla 0!
+        assert_eq!(ranked[1].label, "partial");
+        assert!((ranked[1].estimated_fidelity_sq - 0.64).abs() < 0.04);
+        assert_eq!(ranked[2].label, "orthogonal");
+        assert!((ranked[2].swap_test_p0 - 0.5).abs() < 0.03); // orthogonal states yield P(0) = 0.5!
+    }
 }
 
 #[test]
@@ -430,5 +474,31 @@ mod thermal_physics_tests {
             .solve(&h)
             .unwrap();
         report.verify_ground_state(&h, 1e-6).unwrap();
+    }
+
+    #[test]
+    fn hopfield_thermal_associative_memory_recalls_corrupted_patterns() {
+        use qtherm::qstore::HopfieldThermalMemory;
+        let pat_a = vec![1, 1, 1, 1, -1, -1, -1, -1];
+        let pat_b = vec![1, -1, 1, -1, 1, -1, 1, -1];
+        let mem = HopfieldThermalMemory::from_patterns(vec![
+            ("A".into(), pat_a.clone()),
+            ("B".into(), pat_b.clone()),
+        ])
+        .unwrap();
+
+        // Corrupt 25% of bits in pattern A -> thermal relaxation recovers exact pattern A!
+        let noisy_a = vec![-1, 1, 1, 1, -1, 1, -1, -1];
+        let (label_a, rec_a, ham_a) = mem.recall(&noisy_a, 42).unwrap();
+        assert_eq!(label_a, "A");
+        assert_eq!(ham_a, 0);
+        assert_eq!(rec_a, pat_a);
+
+        // Corrupt 25% of bits in pattern B -> thermal relaxation recovers exact pattern B!
+        let noisy_b = vec![-1, -1, 1, -1, 1, 1, 1, -1];
+        let (label_b, rec_b, ham_b) = mem.recall(&noisy_b, 42).unwrap();
+        assert_eq!(label_b, "B");
+        assert_eq!(ham_b, 0);
+        assert_eq!(rec_b, pat_b);
     }
 }
